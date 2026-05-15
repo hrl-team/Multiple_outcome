@@ -1,0 +1,956 @@
+---
+title: "behavioral_figures"
+author: "Henri Vandendriessche"
+date: "2026-05-07"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+rm(list=ls()) 
+knitr::opts_chunk$set(echo = TRUE)
+# library(afex)
+library(DHARMa)
+library(dplyr)
+#library(effectsize)
+library(emmeans)
+# library(extrafont)
+library(ggplot2)
+# library(ggpubr)
+library(lme4)
+# library(performance)
+library(report)
+library(see)
+# library(svglite)
+library(this.path)
+library(tidyr)
+
+# Get the directory from the path of the current file.
+cur_dir = dirname(this.path())
+
+# Set the working directory.
+setwd(cur_dir)
+
+# Check that the working directory has been set as desired.
+getwd()
+
+```
+
+# Ploting function
+
+```{r plot functions, echo=FALSE, eval=TRUE}
+
+theme_custom = function(){
+  theme_bw()+
+  theme(
+    plot.title = element_blank(),#element_text(color="black", size=25, face="bold", hjust = .5),
+    axis.title.x = element_blank(),#element_text(color="black", size=18, face="bold"),
+    axis.title.y = element_blank(),#element_text(color="black", size=18, face="bold")
+  ) +
+  theme(strip.text.x = element_text(size=19, face="bold.italic")) +
+  theme(strip.background = element_rect(colour="black", fill="white", 
+                                       size=1.5, linetype="solid")) +
+  theme(axis.line = element_line(colour = "black"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_blank(),
+    panel.background = element_blank()) +
+  theme( text = element_text(family = "Arial"),
+         axis.text = element_text( size = 18 ),
+         axis.text.x = element_text( size = 14 ),
+         axis.title = element_text( size = 18, face = "bold" ),
+         # legend.position= c(0.25,0.25),
+         legend.text = element_text(size = 19),
+         strip.text = element_text(size = 18))
+}
+
+```
+
+
+# Loading data 
+
+```{r load data, echo=FALSE}
+
+multiple_outcome_exp1 <- read.csv(paste(cur_dir, '/Behavioral_data/multiple_outcome_exp1.csv',sep="" ),header = TRUE, sep = ",", stringsAsFactors = F)
+
+multiple_outcome_exp2 <- read.csv(paste(cur_dir, '/Behavioral_data/multiple_outcome_exp2.csv',sep="" ),header = TRUE, sep = ",", stringsAsFactors = F)
+
+```
+
+
+# Experiment 1
+
+## Mean learning performance Experiment 1
+
+```{r perf learning exp1, echo=FALSE}
+
+Learning = multiple_outcome_exp1 %>%
+  filter(phase == "learning")%>% 
+  arrange(subjectnumber, session, trial)%>%
+  group_by(subjectnumber, session, cond)%>%
+  mutate(trial_cond = row_number())
+
+mean_learning <- Learning%>%
+  group_by(subjectnumber, expID, prolificID, cond)%>%
+  summarise(correct = mean(correct), .groups = 'drop')
+
+
+mean_learning%>% summarise(mean=mean(correct), sd=sd(correct))
+mean_learning%>% group_by(cond) %>%summarise(mean=mean(correct), sd=sd(correct))
+
+
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+
+
+mean_learning_half <- Learning%>%
+  group_by(subjectnumber, cond,expID)%>%
+  summarise(correct = mean(correct), .groups = 'drop') %>%
+  mutate(cond = case_when(
+cond == "One_Reversal" ~ 1.05,
+    cond == "One_Stable" ~ 2.05,
+    cond == "Two_Reversal" ~ 3.05,
+    cond == "Two_Stable" ~ 4.05,
+    TRUE ~ 0
+  )) %>%
+  mutate(distrib = case_when(
+    cond ==1.05 ~ 0.8,
+    cond ==2.05 ~ 1.8,
+    cond ==3.05 ~ 2.8,
+    cond ==4.05 ~ 3.8,
+    TRUE ~ 0
+  ))
+  
+
+plot_mean_learning_half <- ggplot(mean_learning_half) +
+  ggtitle("Average performance") +
+  ylab("Average performance") + xlab("Condition") +
+  geom_violinhalf(aes(x=cond, y=correct, fill=as.factor(cond)), color = "#a2bbce",linewidth = 0, alpha = 0.7) +
+  geom_point(aes(x=distrib, y=correct, fill=as.factor(cond)), position=position_jitter(w=0.1, h=0), shape = 21, color = "black", size = 4) +
+  geom_line(aes(x=distrib, y=correct, group = subjectnumber),alpha = 0.1) +
+  stat_summary(aes(x=cond, y=correct), fun = mean, geom = "crossbar") + 
+  stat_summary(aes(x=cond, y=correct), fun.data = mean_se, geom = "errorbar") +
+  scale_fill_manual("",values=c(colour_OR,colour_OS,colour_TR,colour_TS,colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(0,1.05) +
+  theme_custom()
+
+
+plot_mean_learning_half
+
+
+###### Model
+
+mean_learning_factor <- Learning%>%
+  mutate(nbr_option = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") ~ "Two",
+    TRUE ~ "One"
+  ))%>%
+  mutate(reversal = case_when(
+    cond %in% c("One_Reversal","Two_Reversal") ~ "Reversal",
+    TRUE ~ "Stable"
+  ))%>%
+  group_by(subjectnumber, nbr_option,reversal)%>%
+  summarise(correct = mean(correct), .groups = 'drop') %>%
+  mutate(reversal = factor(reversal, levels = c("Stable", "Reversal")))
+  
+
+
+model_avg_perf = lmer(correct ~ nbr_option*reversal + (1|subjectnumber), mean_learning_factor)
+performance::check_model(model_avg_perf)
+summary(model_avg_perf)
+car::Anova(model_avg_perf,test.statistic = 'F')
+
+report(model_avg_perf)
+
+emmeans(model_avg_perf , "pairwise" ~ nbr_option|reversal)
+emmeans(model_avg_perf , "pairwise" ~ reversal|nbr_option)
+
+```
+
+
+## Learning curves Experiment 1
+
+```{r plot learning exp1, echo=FALSE}
+
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+
+
+Plot_Learning <- Learning%>%
+  pivot_wider(names_from = cond, values_from = correct)%>%
+  select(session, trial_cond, One_Stable, One_Reversal, Two_Stable, Two_Reversal, subjectnumber, expID)%>%
+  group_by(expID, trial_cond)%>%
+  summarise(One_Stable_mean = mean(One_Stable, na.rm = TRUE),
+            One_Stable_sd = sd(One_Stable, na.rm = TRUE), 
+            One_Stable_se = sd(One_Stable, na.rm = TRUE)/sqrt(n()),
+            One_Reversal_mean = mean(One_Reversal, na.rm = TRUE), 
+            One_Reversal_sd = sd(One_Reversal, na.rm = TRUE), 
+            One_Reversal_se = sd(One_Reversal, na.rm = TRUE)/sqrt(n()), 
+            Two_Stable_mean = mean(Two_Stable, na.rm = TRUE), 
+            Two_Stable_sd = sd(Two_Stable, na.rm = TRUE), 
+            Two_Stable_se = sd(Two_Stable, na.rm = TRUE)/sqrt(n()),
+            Two_Reversal_mean = mean(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_sd = sd(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_se = sd(Two_Reversal, na.rm = TRUE)/sqrt(n()),
+            .groups = 'drop')
+
+
+Plot_L <-ggplot(data=Plot_Learning%>%filter(expID != "stonerevtwo_pilot")) +
+  ggtitle("Learning curves sessions pooled") +
+  ylab("Average correct choice rate") + xlab("Trials") +
+  #geom_line(aes(x= trial_cond, y = One_Stable_mean), colour= colour_b)+
+  geom_ribbon(aes(x= trial_cond, y = One_Stable_mean, ymin = One_Stable_mean - One_Stable_se, 
+                  ymax =  One_Stable_mean + One_Stable_se, fill = 'One_Stable'), fill=colour_OS, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = One_Stable_mean, colour = "One Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = One_Reversal_mean), colour=colour_m)+
+  geom_ribbon(aes(x= trial_cond, y = One_Reversal_mean, ymin = One_Reversal_mean - One_Reversal_se, 
+                  ymax =  One_Reversal_mean + One_Reversal_se, fill = 'One_Reversal' ), fill=colour_OR, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = One_Reversal_mean, colour = "One Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #geom_line(aes(x= trial_cond, y = Two_Stable_mean), colour=colour_TS)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Stable_mean, ymin = Two_Stable_mean - Two_Stable_se, 
+                  ymax =  Two_Stable_mean + Two_Stable_se, fill = 'Two_Stable'), fill=colour_TS, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = Two_Stable_mean, colour = "Two Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = Two_Reversal_mean), colour=colour_me)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Reversal_mean, ymin = Two_Reversal_mean - Two_Reversal_se, 
+                  ymax =  Two_Reversal_mean + Two_Reversal_se, fill = 'Two_Reversal' ), fill=colour_TR, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = Two_Reversal_mean, colour = "Two Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #facet_wrap(~expID) +
+  scale_colour_manual(name="legend", values=c(colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(0,1.05) +
+  theme_custom()
+
+
+Plot_L
+
+
+
+###### Model
+
+learning_factor <- Learning%>%
+  mutate(nbr_option = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") ~ "Two",
+    TRUE ~ "One"
+  ))%>%
+  mutate(reversal = case_when(
+    cond %in% c("One_Reversal","Two_Reversal") ~ "Reversal",
+    TRUE ~ "Stable"
+  ))%>%
+  mutate(trial_cond = scale(trial_cond)) %>%
+  mutate(reversal = factor(reversal, levels = c("Stable", "Reversal")))
+
+
+model_avg_perf = glmer(correct ~ nbr_option*reversal*trial_cond + (1+trial_cond |subjectnumber), learning_factor,family=binomial(link="logit") )
+#performance::check_model(model_avg_perf)
+summary(model_avg_perf)
+print(summary(model_avg_perf)$coefficients)
+
+# Plot residuals
+sim_res <- simulateResiduals(model_avg_perf)
+plot_sim_res= plot(sim_res)
+
+anova(model_avg_perf)
+
+report(model_avg_perf)
+
+```
+
+
+## Evolution of response time's across trials and condition Experiment 1
+
+```{r timings trial plot exp1 , echo=FALSE}
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+  
+timings_learning <- multiple_outcome_exp1%>%
+  filter(phase == "learning")%>%
+  arrange(subjectnumber, trial)%>%
+  group_by(subjectnumber, cond, trial_cond ,correct)%>%
+  filter(rt <5000)
+
+timing_learning_trial_plot <- timings_learning%>%
+  group_by(subjectnumber, trial_cond,cond, expID)%>%
+  summarise(rt = mean(rt), .groups = 'keep', na.rm = TRUE)%>%
+  pivot_wider(names_from = cond, values_from = rt)%>%
+  dplyr::select(trial_cond, One_Stable, One_Reversal, Two_Stable, Two_Reversal, subjectnumber,expID)%>%
+  group_by(trial_cond,expID)%>%
+  summarise(One_Stable_mean = mean(One_Stable, na.rm = TRUE),
+            One_Stable_sd = sd(One_Stable, na.rm = TRUE), 
+            One_Stable_se = sd(One_Stable, na.rm = TRUE)/sqrt(n()),
+            One_Reversal_mean = mean(One_Reversal, na.rm = TRUE), 
+            One_Reversal_sd = sd(One_Reversal, na.rm = TRUE), 
+            One_Reversal_se = sd(One_Reversal, na.rm = TRUE)/sqrt(n()), 
+            Two_Stable_mean = mean(Two_Stable, na.rm = TRUE), 
+            Two_Stable_sd = sd(Two_Stable, na.rm = TRUE), 
+            Two_Stable_se = sd(Two_Stable, na.rm = TRUE)/sqrt(n()),
+            Two_Reversal_mean = mean(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_sd = sd(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_se = sd(Two_Reversal, na.rm = TRUE)/sqrt(n()),
+            .groups = 'drop')
+
+
+rt_curve <-ggplot(data=timing_learning_trial_plot) +
+  ggtitle("Response time curves by condition") +
+  ylab("Average response time") + xlab("Trials") +
+ #geom_line(aes(x= trial_cond, y = One_Stable_mean), colour= colour_b)+
+  geom_ribbon(aes(x= trial_cond, y = One_Stable_mean, ymin = One_Stable_mean - One_Stable_se, 
+                  ymax =  One_Stable_mean + One_Stable_se, fill = 'One_Stable'), fill=colour_OS, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = One_Stable_mean, colour = "One Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = One_Reversal_mean), colour=colour_m)+
+  geom_ribbon(aes(x= trial_cond, y = One_Reversal_mean, ymin = One_Reversal_mean - One_Reversal_se, 
+                  ymax =  One_Reversal_mean + One_Reversal_se, fill = 'One_Reversal' ), fill=colour_OR, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = One_Reversal_mean, colour = "One Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #geom_line(aes(x= trial_cond, y = Two_Stable_mean), colour=colour_TS)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Stable_mean, ymin = Two_Stable_mean - Two_Stable_se, 
+                  ymax =  Two_Stable_mean + Two_Stable_se, fill = 'Two_Stable'), fill=colour_TS, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = Two_Stable_mean, colour = "Two Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = Two_Reversal_mean), colour=colour_me)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Reversal_mean, ymin = Two_Reversal_mean - Two_Reversal_se, 
+                  ymax =  Two_Reversal_mean + Two_Reversal_se, fill = 'Two_Reversal' ), fill=colour_TR, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = Two_Reversal_mean, colour = "Two Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  scale_colour_manual(name="legend", values=c(colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(1000, 3000) +
+  theme_custom()
+
+rt_curve
+
+```
+
+
+## Probability to stay stay according to feeback Experiment 1
+
+```{r pswitch exp1, echo=FALSE}
+
+p_switch <- multiple_outcome_exp1%>%
+  filter(phase == 'learning')%>%
+  arrange(subjectnumber, session, trial, cond)%>%
+  group_by(subjectnumber,session, cond)%>%
+  mutate(lag_correct = lag(correct))%>%
+  mutate(trial_cond = row_number())%>%
+  mutate(lag_outcome = lag(rank_outcome, order_by=subjectnumber))%>%
+  mutate(lag_feedback_picked = lag(feedback_picked, order_by=subjectnumber))%>%
+  mutate(lag_feedback_unpicked = case_when( 
+    cond %in% c("One_Stable","One_Reversal") ~ 0,
+    TRUE ~ lag(feedback_unpicked, order_by=subjectnumber)))%>%
+  mutate(feedback_mean = (lag_feedback_picked +lag_feedback_unpicked)/2 )%>%
+  mutate(lag_delta_F = lag_feedback_picked - lag_feedback_unpicked)%>%
+  group_by(subjectnumber,cond)%>%
+  mutate(lag_feedback_picked_norm = as.vector(scale(lag_feedback_picked)))%>%
+  mutate(lag_feedback_unpicked_norm = as.vector(scale(lag_feedback_unpicked)))%>%
+  mutate(lag_feedback_mean_norm = scale((lag_feedback_picked +lag_feedback_unpicked)/2 ))%>%
+  mutate(lag_delta_F_norm = scale(lag_feedback_picked - lag_feedback_unpicked))%>%
+  mutate(pstay = case_when(
+    lag_outcome == rank_outcome ~ 1, # stay
+    TRUE ~ 0 # switch
+  ))%>%
+  mutate(information = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 ~ "-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 ~ "-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 ~ "-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 ~ "-\n-",
+    TRUE ~ "wait"
+  ))%>%
+  group_by(subjectnumber,session,cond)%>%
+  mutate(lag_information = lag(information))%>%
+  group_by(subjectnumber, trial_cond,cond)%>%
+  ungroup()%>%
+  mutate(lag_feedback_binary = lag_feedback_picked > lag_feedback_unpicked)%>%
+  group_by(subjectnumber, cond)%>%
+  mutate(mean_r1 = mean(c(r1,r11)), mean_r2 = mean(c(r2,r21)))%>%
+  mutate(mean_reward_omniscient = case_when(
+    feedback_picked %in% c(r1, r11) ~ mean_r1,
+    feedback_picked %in% c(r2, r21) ~ mean_r2,
+    TRUE ~ 0)) %>%
+  mutate(surprise_omniscient = lag_feedback_picked-mean_reward_omniscient)%>%
+  mutate(surprise_omniscient_norm =scale(lag_feedback_picked-mean_reward_omniscient))%>%
+  mutate(delta_F = feedback_picked - lag_feedback_picked)%>%
+  filter(!is.na(delta_F))%>%
+  select(expID,id,prolificID,subjectnumber,phase,session,trial,trial_cond, cond ,rank_outcome,lag_outcome,pstay, lag_delta_F, everything())
+
+
+pswitch_info <- p_switch%>%
+  mutate(session = case_when(
+    session == 0 ~ "session 1",
+    session == 1 ~ "session 2",
+    TRUE ~ "error"
+  ))%>%
+  group_by(subjectnumber, lag_information)%>%
+  summarise(pstay = mean(pstay), .groups = 'drop')%>%
+  filter(lag_information != "wait")%>%
+  mutate(lag_information = as.factor(lag_information))
+
+  
+plot_p_switch_info <- ggplot(pswitch_info, aes(x=lag_information, y=pstay, fill=lag_information)) +
+  ggtitle("Pstay according to previous feedback") +
+  ylab("Probability to stay") + xlab("Feedbacks from last trial") +
+  geom_violin( linewidth = 0.2, scale="count", alpha = 0.75) + 
+  scale_fill_manual(values = c("#a2bbce","#a2bbce","#a2bbce","#a2bbce"))+
+  geom_jitter(shape=21, position=position_jitter(0.05), size = 4) +
+  scale_fill_manual(values = c("#cb465a","#ef875e","#e3db44","#22c17d"))+
+  geom_line(aes(group = subjectnumber),alpha = 0.1) +
+  ylim(0,1.05) +
+  scale_x_discrete(labels=c("+\n+" = "Picked     +\nUnpicked +",
+                            "+\n-" = "Picked     +\nUnpicked -",
+                            "-\n+" = "Picked     -\nUnpicked +",
+                            "-\n-" = "Picked     -\nUnpicked -"))+
+  
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5) + 
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.5) +
+  theme_custom()
+
+
+plot_p_switch_info
+
+
+## Model
+
+model_pstay_inf_part = glmer(pstay ~ lag_information + (1 | subjectnumber), data=pswitch_info)
+#performance::check_model(model_pstay_inf_part)
+summary(model_pstay_inf_part)
+car::Anova(model_pstay_inf_part,test.statistic = "F")
+
+
+emnp = emmeans(model_pstay_inf_part , "pairwise" ~ lag_information)
+summary(emnp)
+report(model_pstay_inf_part)
+
+
+```
+
+
+# Experiment 2
+
+## Mean learning performance Experiment 2
+
+```{r perf learning exp2, echo=FALSE}
+
+Learning = multiple_outcome_exp2 %>%
+  filter(phase == "learning")%>% 
+  arrange(subjectnumber, session, trial)%>%
+  group_by(subjectnumber, session, cond)%>%
+  mutate(trial_cond = row_number())
+
+mean_learning <- Learning%>%
+  group_by(subjectnumber, expID, prolificID, cond)%>%
+  summarise(correct = mean(correct), .groups = 'drop')
+
+
+mean_learning%>% summarise(mean=mean(correct), sd=sd(correct))
+mean_learning%>% group_by(cond) %>%summarise(mean=mean(correct), sd=sd(correct))
+
+
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+
+
+mean_learning_half <- Learning%>%
+  group_by(subjectnumber, cond,expID)%>%
+  summarise(correct = mean(correct), .groups = 'drop') %>%
+  mutate(cond = case_when(
+    cond == "One_Reversal" ~ 1.05,
+    cond == "One_Stable" ~ 2.05,
+    cond == "Two_Reversal" ~ 3.05,
+    cond == "Two_Stable" ~ 4.05,
+    TRUE ~ 0
+  )) %>%
+  mutate(distrib = case_when(
+    cond ==1.05 ~ 0.8,
+    cond ==2.05 ~ 1.8,
+    cond ==3.05 ~ 2.8,
+    cond ==4.05 ~ 3.8,
+    TRUE ~ 0
+  ))
+  
+
+plot_mean_learning_half <- ggplot(mean_learning_half) +
+  ggtitle("Average performance") +
+  ylab("Average performance") + xlab("Condition") +
+  geom_violinhalf(aes(x=cond, y=correct, fill=as.factor(cond)), color = "#a2bbce",linewidth = 0, alpha = 0.7) +
+  geom_point(aes(x=distrib, y=correct, fill=as.factor(cond)), position=position_jitter(w=0.1, h=0), shape = 21, color = "black", size = 4) +
+  geom_line(aes(x=distrib, y=correct, group = subjectnumber),alpha = 0.1) +
+  stat_summary(aes(x=cond, y=correct), fun = mean, geom = "crossbar") + 
+  stat_summary(aes(x=cond, y=correct), fun.data = mean_se, geom = "errorbar") +
+  scale_fill_manual("",values=c(colour_OR,colour_OS,colour_TR,colour_TS,colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(0,1.05) +
+  theme_custom()
+
+
+plot_mean_learning_half
+
+
+###### Model
+
+mean_learning_factor <- Learning%>%
+  mutate(nbr_option = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") ~ "Two",
+    TRUE ~ "One"
+  ))%>%
+  mutate(reversal = case_when(
+    cond %in% c("One_Reversal","Two_Reversal") ~ "Reversal",
+    TRUE ~ "Stable"
+  ))%>%
+  group_by(subjectnumber, nbr_option,reversal)%>%
+  summarise(correct = mean(correct), .groups = 'drop') %>%
+  mutate(reversal = factor(reversal, levels = c("Stable", "Reversal")))
+  
+
+
+model_avg_perf = lmer(correct ~ nbr_option*reversal + (1|subjectnumber), mean_learning_factor)
+performance::check_model(model_avg_perf)
+summary(model_avg_perf)
+car::Anova(model_avg_perf,test.statistic = 'F')
+
+report(model_avg_perf)
+
+emmeans(model_avg_perf , "pairwise" ~ nbr_option|reversal)
+emmeans(model_avg_perf , "pairwise" ~ reversal|nbr_option)
+
+```
+
+
+## Learning curves Experiment 2
+
+```{r plot learning exp2, echo=FALSE}
+
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+
+
+Plot_Learning <- Learning%>%
+  pivot_wider(names_from = cond, values_from = correct)%>%
+  select(session, trial_cond, One_Stable, One_Reversal, Two_Stable, Two_Reversal, subjectnumber, expID)%>%
+  group_by(expID, trial_cond)%>%
+  summarise(One_Stable_mean = mean(One_Stable, na.rm = TRUE),
+            One_Stable_sd = sd(One_Stable, na.rm = TRUE), 
+            One_Stable_se = sd(One_Stable, na.rm = TRUE)/sqrt(n()),
+            One_Reversal_mean = mean(One_Reversal, na.rm = TRUE), 
+            One_Reversal_sd = sd(One_Reversal, na.rm = TRUE), 
+            One_Reversal_se = sd(One_Reversal, na.rm = TRUE)/sqrt(n()), 
+            Two_Stable_mean = mean(Two_Stable, na.rm = TRUE), 
+            Two_Stable_sd = sd(Two_Stable, na.rm = TRUE), 
+            Two_Stable_se = sd(Two_Stable, na.rm = TRUE)/sqrt(n()),
+            Two_Reversal_mean = mean(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_sd = sd(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_se = sd(Two_Reversal, na.rm = TRUE)/sqrt(n()),
+            .groups = 'drop')
+
+
+Plot_L <-ggplot(data=Plot_Learning%>%filter(expID != "stonerevtwo_pilot")) +
+  ggtitle("Learning curves sessions pooled") +
+  ylab("Average correct choice rate") + xlab("Trials") +
+  #geom_line(aes(x= trial_cond, y = One_Stable_mean), colour= colour_b)+
+  geom_ribbon(aes(x= trial_cond, y = One_Stable_mean, ymin = One_Stable_mean - One_Stable_se, 
+                  ymax =  One_Stable_mean + One_Stable_se, fill = 'One_Stable'), fill=colour_OS, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = One_Stable_mean, colour = "One Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = One_Reversal_mean), colour=colour_m)+
+  geom_ribbon(aes(x= trial_cond, y = One_Reversal_mean, ymin = One_Reversal_mean - One_Reversal_se, 
+                  ymax =  One_Reversal_mean + One_Reversal_se, fill = 'One_Reversal' ), fill=colour_OR, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = One_Reversal_mean, colour = "One Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #geom_line(aes(x= trial_cond, y = Two_Stable_mean), colour=colour_TS)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Stable_mean, ymin = Two_Stable_mean - Two_Stable_se, 
+                  ymax =  Two_Stable_mean + Two_Stable_se, fill = 'Two_Stable'), fill=colour_TS, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = Two_Stable_mean, colour = "Two Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = Two_Reversal_mean), colour=colour_me)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Reversal_mean, ymin = Two_Reversal_mean - Two_Reversal_se, 
+                  ymax =  Two_Reversal_mean + Two_Reversal_se, fill = 'Two_Reversal' ), fill=colour_TR, alpha = 0.3) +
+  geom_smooth(aes(x= trial_cond, y = Two_Reversal_mean, colour = "Two Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #facet_wrap(~expID) +
+  scale_colour_manual(name="legend", values=c(colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(0,1.05) +
+  theme_custom()
+
+
+Plot_L
+
+
+
+###### Model
+
+learning_factor <- Learning%>%
+  mutate(nbr_option = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") ~ "Two",
+    TRUE ~ "One"
+  ))%>%
+  mutate(reversal = case_when(
+    cond %in% c("One_Reversal","Two_Reversal") ~ "Reversal",
+    TRUE ~ "Stable"
+  ))%>%
+  mutate(trial_cond = scale(trial_cond)) %>%
+  mutate(reversal = factor(reversal, levels = c("Stable", "Reversal")))
+
+
+model_avg_perf = glmer(correct ~ nbr_option*reversal*trial_cond + (1+trial_cond |subjectnumber), learning_factor,family=binomial(link="logit") )
+#performance::check_model(model_avg_perf)
+summary(model_avg_perf)
+print(summary(model_avg_perf)$coefficients)
+
+# Plot residuals
+sim_res <- simulateResiduals(model_avg_perf)
+plot_sim_res= plot(sim_res)
+
+anova(model_avg_perf)
+
+report(model_avg_perf)
+
+```
+
+
+## Evolution of response time's across trials and condition Experiment 2
+
+```{r timings trial plot exp2 , echo=FALSE}
+colour_OR = '#f0a1bf'
+colour_OS = '#329999'
+colour_TR = '#8a77ac'
+colour_TS = '#476fa2'
+  
+timings_learning <- multiple_outcome_exp2%>%
+  filter(phase == "learning")%>%
+  arrange(subjectnumber, trial)%>%
+  group_by(subjectnumber, cond, trial_cond ,correct)%>%
+  filter(rt <5000)
+
+timing_learning_trial_plot <- timings_learning%>%
+  group_by(subjectnumber, trial_cond,cond, expID)%>%
+  summarise(rt = mean(rt), .groups = 'keep', na.rm = TRUE)%>%
+  pivot_wider(names_from = cond, values_from = rt)%>%
+  dplyr::select(trial_cond, One_Stable, One_Reversal, Two_Stable, Two_Reversal, subjectnumber,expID)%>%
+  group_by(trial_cond,expID)%>%
+  summarise(One_Stable_mean = mean(One_Stable, na.rm = TRUE),
+            One_Stable_sd = sd(One_Stable, na.rm = TRUE), 
+            One_Stable_se = sd(One_Stable, na.rm = TRUE)/sqrt(n()),
+            One_Reversal_mean = mean(One_Reversal, na.rm = TRUE), 
+            One_Reversal_sd = sd(One_Reversal, na.rm = TRUE), 
+            One_Reversal_se = sd(One_Reversal, na.rm = TRUE)/sqrt(n()), 
+            Two_Stable_mean = mean(Two_Stable, na.rm = TRUE), 
+            Two_Stable_sd = sd(Two_Stable, na.rm = TRUE), 
+            Two_Stable_se = sd(Two_Stable, na.rm = TRUE)/sqrt(n()),
+            Two_Reversal_mean = mean(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_sd = sd(Two_Reversal, na.rm = TRUE), 
+            Two_Reversal_se = sd(Two_Reversal, na.rm = TRUE)/sqrt(n()),
+            .groups = 'drop')
+
+
+rt_curve <-ggplot(data=timing_learning_trial_plot) +
+  ggtitle("Response time curves by condition") +
+  ylab("Average response time") + xlab("Trials") +
+ #geom_line(aes(x= trial_cond, y = One_Stable_mean), colour= colour_b)+
+  geom_ribbon(aes(x= trial_cond, y = One_Stable_mean, ymin = One_Stable_mean - One_Stable_se, 
+                  ymax =  One_Stable_mean + One_Stable_se, fill = 'One_Stable'), fill=colour_OS, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = One_Stable_mean, colour = "One Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = One_Reversal_mean), colour=colour_m)+
+  geom_ribbon(aes(x= trial_cond, y = One_Reversal_mean, ymin = One_Reversal_mean - One_Reversal_se, 
+                  ymax =  One_Reversal_mean + One_Reversal_se, fill = 'One_Reversal' ), fill=colour_OR, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = One_Reversal_mean, colour = "One Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  #geom_line(aes(x= trial_cond, y = Two_Stable_mean), colour=colour_TS)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Stable_mean, ymin = Two_Stable_mean - Two_Stable_se, 
+                  ymax =  Two_Stable_mean + Two_Stable_se, fill = 'Two_Stable'), fill=colour_TS, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = Two_Stable_mean, colour = "Two Stable"), method = 'loess', 
+              formula ='y ~ x', se=FALSE, span=0.2)+
+  #geom_line(aes(x= trial_cond, y = Two_Reversal_mean), colour=colour_me)+
+  geom_ribbon(aes(x= trial_cond, y = Two_Reversal_mean, ymin = Two_Reversal_mean - Two_Reversal_se, 
+                  ymax =  Two_Reversal_mean + Two_Reversal_se, fill = 'Two_Reversal' ), fill=colour_TR, alpha = 0.2) +
+  geom_smooth(aes(x= trial_cond, y = Two_Reversal_mean, colour = "Two Reversal"), method = 'loess', 
+              formula ='y ~ x',se=FALSE, span=0.2) +
+  scale_colour_manual(name="legend", values=c(colour_OR,colour_OS,colour_TR,colour_TS)) +
+  ylim(1000, 3000) +
+  theme_custom()
+
+rt_curve
+
+```
+
+
+## Probability to stay stay according to feeback Experiment 2
+
+```{r pswitch exp2, echo=FALSE}
+
+p_switch <- multiple_outcome_exp2%>%
+  filter(phase == 'learning')%>%
+  arrange(subjectnumber, session, trial, cond)%>%
+  group_by(subjectnumber,session, cond)%>%
+  mutate(lag_correct = lag(correct))%>%
+  mutate(trial_cond = row_number())%>%
+  mutate(lag_outcome = lag(rank_outcome, order_by=subjectnumber))%>%
+  mutate(lag_feedback_picked = lag(feedback_picked, order_by=subjectnumber))%>%
+  mutate(lag_feedback_unpicked = lag(feedback_unpicked, order_by=subjectnumber))%>%
+  mutate(lag_feedback_unpicked = case_when( 
+    cond %in% c("One_Stable","One_Reversal") ~ 0,
+    TRUE ~ lag(feedback_unpicked, order_by=subjectnumber)))%>%
+  mutate(lag_feedback_picked_unchosen = lag(feedback_picked_unchosen, order_by=subjectnumber))%>%
+  mutate(lag_feedback_unpicked_unchosen = lag(feedback_unpicked_unchosen, order_by=subjectnumber))%>%
+  mutate(lag_feedback_unpicked_unchosen = case_when( 
+    cond %in% c("One_Stable","One_Reversal") ~ 0,
+    TRUE ~ lag(feedback_unpicked_unchosen, order_by=subjectnumber)))%>%
+  mutate(feedback_mean = (lag_feedback_picked +lag_feedback_unpicked)/2 )%>%
+  mutate(lag_delta_F = lag_feedback_picked - lag_feedback_unpicked)%>%
+  group_by(subjectnumber)%>%
+  mutate(lag_feedback_picked_norm = as.vector(scale(lag_feedback_picked)))%>%
+  mutate(lag_feedback_unpicked_norm = as.vector(scale(lag_feedback_unpicked)))%>%
+  mutate(lag_feedback_picked_unchosen_norm = as.vector(scale(lag_feedback_picked_unchosen)))%>%
+  mutate(lag_feedback_unpicked_unchosen_norm = as.vector(scale(lag_feedback_unpicked_unchosen)))%>%
+  mutate(lag_feedback_mean_norm = scale((lag_feedback_picked +lag_feedback_unpicked)/2 ))%>%
+  mutate(lag_delta_F_norm = scale(lag_feedback_picked - lag_feedback_unpicked))%>%
+  # mutate(pstay = case_when(
+  #   lag_outcome < rank_outcome ~ 1, # switch after loose
+  #   lag_outcome > rank_outcome ~ -1, # switch after win
+  #   TRUE ~ 0 # Stay
+  # ))%>%
+  mutate(pstay = case_when(
+    lag_outcome == rank_outcome ~ 1, # stay
+    TRUE ~ 0 # switch
+  ))%>%
+  mutate(information_reduced = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 ~ "-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 ~ "-\n-",
+    
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 ~ "-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 ~ "+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 ~ "+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 ~ "-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 ~ "-\n-",
+    TRUE ~ "wait"
+  ))%>%
+  mutate(information = case_when(
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 & r2 == 1 & r21 == 1 ~ "+\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 & r2 == 1 & r21 ==-1 ~ "+\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 & r2 ==-1 & r21 == 1 ~ "+\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 == 1 & r2 ==-1 & r21 ==-1 ~ "+\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 & r2 == 1 & r21 == 1 ~ "+\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 & r2 == 1 & r21 ==-1 ~ "+\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 & r2 ==-1 & r21 == 1 ~ "+\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 == 1 & r11 ==-1 & r2 ==-1 & r21 ==-1 ~ "+\n-\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 & r2 == 1 & r21 == 1 ~ "-\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 & r2 == 1 & r21 ==-1 ~ "-\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 & r2 ==-1 & r21 == 1 ~ "-\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 == 1 & r2 ==-1 & r21 ==-1 ~ "-\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 & r2 == 1 & r21 == 1 ~ "-\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 & r2 == 1 & r21 ==-1 ~ "-\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 & r2 ==-1 & r21 == 1 ~ "-\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r1" & r1 ==-1 & r11 ==-1 & r2 ==-1 & r21 ==-1 ~ "-\n-\n-\n-",
+    
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 & r1 == 1 & r11 == 1 ~ "+\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 & r1 == 1 & r11 == 1 ~ "+\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 & r1 == 1 & r11 == 1 ~ "-\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 & r1 == 1 & r11 == 1 ~ "-\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 & r1 == 1 & r11 ==-1 ~ "+\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 & r1 == 1 & r11 ==-1 ~ "+\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 & r1 == 1 & r11 ==-1 ~ "-\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 & r1 == 1 & r11 ==-1 ~ "-\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 & r1 ==-1 & r11 == 1 ~ "+\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 & r1 ==-1 & r11 == 1 ~ "+\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 & r1 ==-1 & r11 == 1 ~ "-\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 & r1 ==-1 & r11 == 1 ~ "-\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 == 1 & r1 ==-1 & r11 ==-1 ~ "+\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 == 1 & r21 ==-1 & r1 ==-1 & r11 ==-1 ~ "+\n-\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 == 1 & r1 ==-1 & r11 ==-1 ~ "-\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r1" & r2 ==-1 & r21 ==-1 & r1 ==-1 & r11 ==-1 ~ "-\n-\n-\n-",
+    
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 & r1 == 1 & r11 == 1 ~ "+\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 & r1 == 1 & r11 ==-1 ~ "+\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 & r1 ==-1 & r11 == 1 ~ "+\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 == 1 & r1 ==-1 & r11 ==-1 ~ "+\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 & r1 == 1 & r11 == 1 ~ "+\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 & r1 == 1 & r11 ==-1 ~ "+\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 & r1 ==-1 & r11 == 1 ~ "+\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 == 1 & r21 ==-1 & r1 ==-1 & r11 ==-1 ~ "+\n-\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 & r1 == 1 & r11 == 1 ~ "-\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 & r1 == 1 & r11 ==-1 ~ "-\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 & r1 ==-1 & r11 == 1 ~ "-\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 == 1 & r1 ==-1 & r11 ==-1 ~ "-\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 & r1 == 1 & r11 == 1 ~ "-\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 & r1 == 1 & r11 ==-1 ~ "-\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 & r1 ==-1 & r11 == 1 ~ "-\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 1 & correct_reward == "r2" & r2 ==-1 & r21 ==-1 & r1 ==-1 & r11 ==-1 ~ "-\n-\n-\n-",
+
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 & r2 == 1 & r21 == 1 ~ "+\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 & r2 == 1 & r21 == 1 ~ "+\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 & r2 == 1 & r21 == 1 ~ "-\n+\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 & r2 == 1 & r21 == 1 ~ "-\n-\n+\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 & r2 == 1 & r21 ==-1 ~ "+\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 & r2 == 1 & r21 ==-1 ~ "+\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 & r2 == 1 & r21 ==-1 ~ "-\n+\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 & r2 == 1 & r21 ==-1 ~ "-\n-\n+\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 & r2 ==-1 & r21 == 1 ~ "+\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 & r2 ==-1 & r21 == 1 ~ "+\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 & r2 ==-1 & r21 == 1 ~ "-\n+\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 & r2 ==-1 & r21 == 1 ~ "-\n-\n-\n+",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 == 1 & r2 ==-1 & r21 ==-1 ~ "+\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 == 1 & r11 ==-1 & r2 ==-1 & r21 ==-1 ~ "+\n-\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 == 1 & r2 ==-1 & r21 ==-1 ~ "-\n+\n-\n-",
+    cond %in% c("Two_Stable","Two_Reversal") & correct == 0 & correct_reward == "r2" & r1 ==-1 & r11 ==-1 & r2 ==-1 & r21 ==-1 ~ "-\n-\n-\n-",
+    TRUE ~ "wait"
+  ))%>%
+  mutate(information_one = case_when(
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r1"& r1 == 1 & r2 == 1 ~ "+\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r1"& r1 == 1 & r2 ==-1 ~ "+\n-",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r1"& r1 ==-1 & r2 == 1 ~ "-\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r1"& r1 ==-1 & r2 ==-1 ~ "-\n-",
+    
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r1"& r1 == 1 & r2 == 1 ~ "+\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r1"& r1 == 1 & r2 ==-1 ~ "+\n-",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r1"& r1 ==-1 & r2 == 1 ~ "-\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r1"& r1 ==-1 & r2 ==-1 ~ "-\n-",
+    
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r2"& r2 == 1 & r1 == 1 ~ "+\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r2"& r2 == 1 & r1 ==-1 ~ "+\n-",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r2"& r2 ==-1 & r1 == 1 ~ "-\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 1 & correct_reward == "r2"& r2 ==-1 & r1 ==-1 ~ "-\n-",
+    
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r2"& r2 == 1 & r1 == 1 ~ "+\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r2"& r2 == 1 & r1 ==-1 ~ "+\n-",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r2"& r2 ==-1 & r1 == 1 ~ "-\n+",
+    cond %in% c("One_Stable","One_Reversal") & correct == 0 & correct_reward == "r2"& r2 ==-1 & r1 ==-1 ~ "-\n-",
+    
+    TRUE ~ "wait"
+  ))%>%
+  mutate(chosen = case_when(
+    information %in% c("+\n+\n+\n+", "+\n-\n+\n+", "-\n+\n+\n+", "-\n-\n+\n+") ~ "Unchosen:\nPicked +\nUnpicked +",
+    information %in% c("+\n+\n+\n-", "+\n-\n+\n-", "-\n+\n+\n-", "-\n-\n+\n-") ~ "Unchosen:\nPicked +\nUnpicked -",
+    information %in% c("+\n+\n-\n+", "+\n-\n-\n+", "-\n+\n-\n+", "-\n-\n-\n+") ~ "Unchosen:\nPicked -\nUnpicked +",
+    information %in% c("+\n+\n-\n-", "+\n-\n-\n-", "-\n+\n-\n-", "-\n-\n-\n-") ~ "Unchosen:\nPicked -\nUnpicked -",
+  ))%>%
+  group_by(subjectnumber,session,cond)%>%
+  mutate(lag_chosen = lag(chosen))%>%
+  mutate(lag_information_reduced = lag(information_reduced))%>%
+  mutate(lag_information = lag(information))%>%
+  mutate(lag_information_one = lag(information_one))%>%
+  group_by(subjectnumber, trial_cond,cond)%>%
+  ungroup()%>%
+  mutate(lag_feedback_binary = lag_feedback_picked > lag_feedback_unpicked)%>%
+  group_by(subjectnumber, cond)%>%
+  mutate(mean_r1 = mean(c(r1,r11)), mean_r2 = mean(c(r2,r21)))%>%
+  mutate(mean_reward_omniscient = case_when(
+    feedback_picked %in% c(r1, r11) ~ mean_r1,
+    feedback_picked %in% c(r2, r21) ~ mean_r2,
+    TRUE ~ 0)) %>%
+  mutate(surprise_omniscient = lag_feedback_picked-mean_reward_omniscient)%>%
+  mutate(surprise_omniscient_norm =scale(lag_feedback_picked-mean_reward_omniscient))%>%
+  mutate(delta_F = feedback_picked - lag_feedback_picked)%>%
+  filter(!is.na(delta_F))%>%
+  select(expID,id,prolificID,subjectnumber,phase,session,trial,trial_cond, cond ,rank_outcome,lag_outcome,pstay, lag_delta_F, everything())
+
+
+
+pswitch_info_reduced <- p_switch%>%
+  group_by(subjectnumber, lag_information_reduced, expID)%>%
+  summarise(pstay = mean(pstay), .groups = 'drop')%>%
+  filter(lag_information_reduced != "wait")%>%
+  mutate(lag_information_reduced = as.factor(lag_information_reduced))
+
+pswitch_info_unchosen <- p_switch%>%
+  group_by(subjectnumber, lag_chosen, expID)%>%
+  summarise(pstay = mean(pstay), .groups = 'drop')%>%
+  filter(lag_chosen != "wait")%>%
+  mutate(lag_chosen = as.factor(lag_chosen))
+  
+
+
+plot_p_switch_info_reduced <- ggplot(pswitch_info_reduced, aes(x=lag_information_reduced, y=pstay, fill=lag_information_reduced)) +
+  ggtitle("Pstay according to previous feedback") +
+  ylab("Probability to stay") + xlab("Feedbacks from last trial") +
+  geom_violin( linewidth = 0.2, scale="count", alpha = 0.75) + 
+  scale_fill_manual(values = c("#a2bbce","#a2bbce","#a2bbce","#a2bbce"))+
+  geom_jitter(shape=21, position=position_jitter(0.05), size = 4) +
+  scale_fill_manual(values = c("#cb465a","#ef875e","#e3db44","#22c17d"))+
+  geom_line(aes(group = subjectnumber),alpha = 0.1) +
+  ylim(0,1.05) +
+  scale_x_discrete(labels=c("+\n+" = "Picked     +\nUnpicked +",
+                            "+\n-" = "Picked     +\nUnpicked -",
+                            "-\n+" = "Picked     -\nUnpicked +",
+                            "-\n-" = "Picked     -\nUnpicked -"))+
+  
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5) + 
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.5) +
+  theme_custom()
+
+plot_p_switch_info_unchosen <- ggplot(pswitch_info_unchosen, aes(x=lag_chosen, y=pstay, fill=lag_chosen)) +
+  ggtitle("Pstay according to previous unchosen feedback") +
+  ylab("Probability to stay") + xlab("Feedbacks from last trial") +
+  geom_violin( linewidth = 0.2, scale="count", alpha = 0.75) + 
+  scale_fill_manual(values = c("#a2bbce","#a2bbce","#a2bbce","#a2bbce"))+
+  geom_jitter(shape=21, position=position_jitter(0.05), size = 4) +
+  scale_fill_manual(values = c("#cb465a","#ef875e","#e3db44","#22c17d"))+
+  geom_line(aes(group = subjectnumber),alpha = 0.1) +
+  ylim(0,1.05) +
+  scale_x_discrete(labels=c("Unchosen:\nPicked +\nUnpicked +" = "Picked +\nUnpicked +",
+                            "Unchosen:\nPicked +\nUnpicked -" = "Picked +\nUnpicked -",
+                            "Unchosen:\nPicked -\nUnpicked +" = "Picked -\nUnpicked +",
+                            "Unchosen:\nPicked -\nUnpicked -" = "Picked -\nUnpicked -"))+
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5) + 
+  stat_summary(fun.data = mean_se, geom = "errorbar", width = 0.5) +
+  theme_custom()
+
+
+
+
+
+plot_p_switch_info_reduced
+plot_p_switch_info_unchosen
+
+
+
+
+model_pstay_inf_part = lmer(pstay ~ lag_information_reduced  + (1 | subjectnumber), data=pswitch_info_reduced)
+#performance::check_model(model_pstay_inf_part)
+summary(model_pstay_inf_part)
+car::Anova(model_pstay_inf_part,3)
+
+report(model_pstay_inf_part)
+
+emmeans(model_pstay_inf_part , "pairwise" ~ lag_information_reduced)
+
+
+
+model_pstay_inf_part_unchosen = lmer(pstay ~ lag_chosen  + (1 | subjectnumber), data=pswitch_info_unchosen)
+#performance::check_model(model_pstay_inf_part)
+summary(model_pstay_inf_part_unchosen)
+car::Anova(model_pstay_inf_part_unchosen,3)
+
+report(model_pstay_inf_part_unchosen)
+emmeans(model_pstay_inf_part_unchosen , "pairwise" ~ lag_chosen)
+
+
+```
